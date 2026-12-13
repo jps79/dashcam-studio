@@ -84,3 +84,10 @@ Dieser Eintrag beschreibt den lokalen Entwicklungsstand; die zugehörigen Änder
 - Eine gespeicherte vertikale Größenaufteilung und die große Videoansicht schaffen Platz für das Video. Das separate Videofenster übernimmt die Vorschau. Die Exportsteuerung verwendet den Ausschnitt der aktiven Ansicht.
 - Filmstreifen, Wellenform, Telemetriekurven und Medienvorschauen passen sich beim Verschieben der Trennleiste an. Der kompakte Filmstreifen zeichnet Zeitstempel im Bild und verwendet dieselbe Zeitachse wie die Audiospur.
 - Abschlussprüfung mit dem oben angegebenen Qt-Offscreen-Testbefehl. Von 31 Tests bestanden 30. Der Cast-HTTP-Test wurde wegen gesperrter Loopback-Sockets übersprungen. Die externe Videoausgabe wurde mit einem simulierten Bildschirm geprüft. Ein Test an einem physischen Zweitmonitor steht aus.
+
+
+## Parallele Rust-Anwendung vom 13.12.2026 (AI-assisted)
+
+Das Unterprojekt `rust/` enthält einen eigenen Desktop-Einstieg. Projektmodell, FFmpeg-Aufrufe, serialisierte Hintergrundverarbeitung und Kenwood-Auswertung laufen in Rust. Die Qt-Quick-Oberfläche verwendet Qt Multimedia für Wiedergabe und externe Ausgabe. Beide Anwendungen arbeiten mit Schema 1 und derselben Projektsperre. Der CLI-Import kann weiterhin ohne Desktop-Abhängigkeiten gebaut werden.
+
+Linux-Release gebaut, drei Rust-Tests bestanden. Der Qt-Offscreen-Start mit einem in Python angelegten Projekt und synthetischem Video wurde geprüft. Die Python-Tests ergaben 30 bestandene Prüfungen und einen wegen gesperrter Loopback-Sockets übersprungenen Cast-Test. Build, Bedienung und offene Portierungs- und Hardwareprüfungen stehen in der [Rust-Anleitung](rust/README.md).
