@@ -1,5 +1,17 @@
-//! Experimental cross-platform Kenwood import tool.
-use std::{env, ffi::OsStr, fs, io, path::{Path, PathBuf}, process::ExitCode};
+//! DashCam Studio desktop application and Kenwood command-line importer.
+#[cfg(feature = "desktop")]
+mod desktop;
+#[cfg(feature = "desktop")]
+mod studio;
+#[cfg(feature = "desktop")]
+mod telemetry;
+use std::{
+    env,
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 const CATEGORIES: [&str; 5] = ["MANUAL", "NORMAL", "EVENT", "PARKING", "PICTURE"];
 
@@ -27,28 +39,49 @@ fn files(folder: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 fn extension(path: &Path, value: &str) -> bool {
-    path.extension().and_then(OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case(value))
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(value))
 }
 
 fn scan(root: &Path) -> io::Result<Vec<Clip>> {
     if !root.is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "Kartenordner nicht gefunden"));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Kartenordner nicht gefunden",
+        ));
     }
     let mut clips = Vec::new();
     for category in CATEGORIES {
         let logs = files(&root.join("SYSTEM").join("NMEA").join(category))?;
         for media in files(&root.join(category))? {
             let telemetry = if category == "PICTURE" {
-                if !extension(&media, "jpg") && !extension(&media, "jpeg") { continue; }
+                if !extension(&media, "jpg") && !extension(&media, "jpeg") {
+                    continue;
+                }
                 None
             } else {
-                if !extension(&media, "mov") { continue; }
-                logs.iter().find(|log| {
-                    extension(log, "nmea") && log.file_stem().zip(media.file_stem())
-                        .is_some_and(|(a, b)| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()))
-                }).cloned()
+                if !extension(&media, "mov") {
+                    continue;
+                }
+                logs.iter()
+                    .find(|log| {
+                        extension(log, "nmea")
+                            && log
+                                .file_stem()
+                                .zip(media.file_stem())
+                                .is_some_and(|(a, b)| {
+                                    a.to_string_lossy()
+                                        .eq_ignore_ascii_case(&b.to_string_lossy())
+                                })
+                    })
+                    .cloned()
             };
-            clips.push(Clip { category, media, telemetry });
+            clips.push(Clip {
+                category,
+                media,
+                telemetry,
+            });
         }
     }
     Ok(clips)
@@ -56,17 +89,28 @@ fn scan(root: &Path) -> io::Result<Vec<Clip>> {
 
 fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
     let mut input = fs::File::open(source)?;
-    let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
     let result = io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
     drop(output);
-    if result.is_err() { let _ = fs::remove_file(target); }
+    if result.is_err() {
+        let _ = fs::remove_file(target);
+    }
     result
 }
 
 fn import(root: &Path, target: &Path, clip: &Clip) -> io::Result<()> {
-    let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     if parent.canonicalize()?.starts_with(root.canonicalize()?) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Ziel muss außerhalb der SD-Karte liegen"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Ziel muss außerhalb der SD-Karte liegen",
+        ));
     }
     fs::create_dir(target)?;
     let result = (|| {
@@ -76,27 +120,55 @@ fn import(root: &Path, target: &Path, clip: &Clip) -> io::Result<()> {
         }
         Ok(())
     })();
-    if result.is_err() { let _ = fs::remove_dir_all(target); }
+    if result.is_err() {
+        let _ = fs::remove_dir_all(target);
+    }
     result
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        #[cfg(feature = "desktop")]
+        [] => desktop::launch(None).map_err(|e| e.to_string())?,
+        #[cfg(feature = "desktop")]
+        [cmd] if cmd == "desktop" => desktop::launch(None).map_err(|e| e.to_string())?,
+        #[cfg(feature = "desktop")]
+        [cmd, root] if cmd == "desktop" => {
+            desktop::launch(Some(Path::new(root))).map_err(|e| e.to_string())?
+        }
         [command, root] if command == "scan" => {
             for (index, clip) in scan(Path::new(root))?.iter().enumerate() {
-                println!("{}\t{}\t{}\t{}", index + 1, clip.category, clip.media.display(),
-                         if clip.telemetry.is_some() { "NMEA" } else { "—" });
+                println!(
+                    "{}\t{}\t{}\t{}",
+                    index + 1,
+                    clip.category,
+                    clip.media.display(),
+                    if clip.telemetry.is_some() {
+                        "NMEA"
+                    } else {
+                        "—"
+                    }
+                );
             }
         }
         [command, root, number, target] if command == "import" => {
-            let index = number.to_str().ok_or("Ungültige Nummer")?.parse::<usize>()?;
+            let index = number
+                .to_str()
+                .ok_or("Ungültige Nummer")?
+                .parse::<usize>()?;
             let root = Path::new(root);
             let clips = scan(root)?;
-            let clip = index.checked_sub(1).and_then(|i| clips.get(i)).ok_or("Eintrag nicht gefunden")?;
+            let clip = index
+                .checked_sub(1)
+                .and_then(|i| clips.get(i))
+                .ok_or("Eintrag nicht gefunden")?;
             import(root, Path::new(target), clip)?;
         }
-        _ => return Err("Aufruf: dashcam-studio-rust scan <Karte> | import <Karte> <Nummer> <neuer Zielordner>".into()),
+        _ => return Err(
+            "Aufruf: dashcam-studio-rust [desktop [Projektordner]] | scan <Karte> | import <Karte> <Nummer> <neuer Zielordner>"
+                .into(),
+        ),
     }
     Ok(())
 }
@@ -104,6 +176,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => { eprintln!("{error}"); ExitCode::FAILURE }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
     }
 }

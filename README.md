@@ -156,11 +156,11 @@ Per Rechtsklick ins Videobild zwischen Farbe, Schwarzweiß mit lokalem Kontrast 
 
 Im Vollbild: Links/Rechts wechseln während der Wiedergabe die Richtung (rückwärts ohne Ton). Im Standbild springen sie ein Bild, bei gehaltener Taste fünf Bilder pro Wiederholung. Enter öffnet den PNG-Speicherdialog für den sichtbaren Ausschnitt.
 
-### Rust-Unterprojekt (ungetestet)
-
-Der experimentelle [Rust-Prototyp](rust/README.md) zielt auf Linux und Windows. Er enthält einen CLI-Einstieg für Kenwood-Scan und Import, aber noch keine grafische Oberfläche.
-
 Im Reiter **Exporte** erscheinen MP4-Videos und PNG/JPEG-Bilder aus dem Unterordner `exports/` des aktuellen Projekts. Ein Klick öffnet die Vorschau. Dateien, die außerhalb dieses Ordners gespeichert wurden, erscheinen dort nicht.
+
+### Parallele Rust-Desktopversion
+
+Die eigenständige Rust-Anwendung öffnet dieselben Schema-1-Projekte. Sie bietet Kenwood-Import, Video mit Zoom und Analyseansichten, Filmstreifen, Audio- und Telemetrieanzeige sowie PNG- und MP4-Export. Die bisherige Python-Version bleibt über `./start.sh` erreichbar. Der Linux-Build und die geprüften Funktionen sind in der [Rust-Anleitung](rust/README.md) beschrieben.
 
 ### Ton beim Schnitt
 
