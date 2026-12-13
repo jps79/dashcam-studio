@@ -240,13 +240,22 @@ class Project:
     def thumbnails(self, item):
         source = self.refresh(item)
         directory = self.cache_dir(item)
+        return self.make_thumbnails(source, directory, item['duration_ms'])
+
+    def export_thumbnails(self, path):
+        duration = probe(path)['duration_ms']
+        directory = self.cache_dir({'sha256': fingerprint(path)})
+        return self.make_thumbnails(path, directory, duration), duration
+
+    @staticmethod
+    def make_thumbnails(source, directory, duration):
         paths = []
         for i in range(12):
             path = directory / f'thumb-{i:02}.jpg'
             if not path.exists():
                 tmp = path.with_suffix('.part.jpg')
                 try:
-                    run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', str(i * item['duration_ms'] / 12000),
+                    run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', str(i * duration / 12000),
                          '-i', str(source), '-frames:v', '1', '-vf', 'scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2', str(tmp)])
                     tmp.replace(path)
                 finally:
@@ -267,24 +276,107 @@ class Project:
                 tmp.unlink(missing_ok=True)
         return str(path)
 
-    def export(self, item, destination):
-        source = self.refresh(item)
-        start, end = item['in_ms'], item['out_ms']
-        if not 0 <= start < end <= item['duration_ms']:
-            raise ValueError('IN muss vor OUT innerhalb des Videos liegen')
+    @staticmethod
+    def crop_filter(crop, source):
+        if crop is None or tuple(crop) == (0, 0, 1, 1):
+            return []
+        x, y, w, h = crop
+        if not (0 <= x < 1 and 0 <= y < 1 and 0 < w <= 1 and 0 < h <= 1
+                and x+w <= 1.0000001 and y+h <= 1.0000001):
+            raise ValueError('Ungültiger Bildausschnitt')
+        stream = next(s for s in probe(source)['streams'] if s['codec_type'] == 'video')
+        width, height = stream['width'], stream['height']
+        rotation = next((d['rotation'] for d in stream.get('side_data_list', [])
+                         if 'rotation' in d), 0)
+        if abs(rotation) % 180 == 90:
+            width, height = height, width
+        return ['-vf', f'crop=trunc(iw*{w:.9f}/2)*2:trunc(ih*{h:.9f}/2)*2:'
+                       f'trunc(iw*{x:.9f}/2)*2:trunc(ih*{y:.9f}/2)*2,'
+                       'hqdn3d=0.6:1.5:0.01:0.01,eq=gamma=1.16:gamma_weight=0.8,'
+                       'unsharp=3:3:0.30:3:3:0,'
+                       f'scale={width}:{height}:flags=lanczos']
+
+    @staticmethod
+    def render_with_progress(command, duration_ms, progress):
+        progress('Video wird kodiert …', 0)
+        last = 0
+        # Keep stderr off the stdout pipe so a verbose error cannot block FFmpeg.
+        with tempfile.TemporaryFile() as errors, subprocess.Popen(
+                [command[0], '-progress', 'pipe:1', '-nostats', *command[1:]],
+                stdout=subprocess.PIPE, stderr=errors, text=True) as process:
+            for line in process.stdout:
+                key, _, value = line.strip().partition('=')
+                if key != 'out_time_us':
+                    continue
+                try:
+                    percent = min(99, max(0, int(value) // (10 * duration_ms)))
+                except ValueError:
+                    continue
+                if percent > last:
+                    last = percent
+                    progress('Video wird kodiert …', percent)
+            if process.wait():
+                errors.seek(max(0, errors.seek(0, os.SEEK_END) - 4096))
+                message = errors.read().decode(errors='replace').strip()
+                raise RuntimeError(message or 'FFmpeg konnte den Export nicht abschließen.')
+
+    def render_output(self, source, destination, args, *, duration_ms=0, progress=None):
         destination = Path(destination).resolve()
         protected = [self.path(m) for m in self.data['media']] + [Path(m['original']).resolve() for m in self.data['media']]
         if destination.exists() or destination in protected:
             raise ValueError('Exportziel existiert bereits oder ist eine Originaldatei')
-        if destination.suffix.lower() != '.mp4':
-            raise ValueError('Bitte MP4 als Exportformat verwenden')
-        fd, tmp = tempfile.mkstemp(dir=destination.parent, suffix='.mp4')
+        fd, tmp = tempfile.mkstemp(dir=destination.parent, suffix=destination.suffix)
         os.close(fd)
         try:
-            run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-i', str(source), '-ss', str(start / 1000),
-                 '-t', str((end-start) / 1000), '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264',
-                 '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-movflags', '+faststart', tmp])
-            os.link(tmp, destination)  # atomic, refuses an existing target
+            command = ['ffmpeg', '-v', 'error', '-nostdin', '-y', '-i', str(source), *args, tmp]
+            if progress is None:
+                run(command)
+            else:
+                self.render_with_progress(command, duration_ms, progress)
+                progress('Datei wird gespeichert …', 99)
+            if not Path(tmp).stat().st_size:
+                raise ValueError('Keine Bilddaten an der gewählten Position gefunden')
+            os.link(tmp, destination)
+            if progress is not None:
+                progress('Export fertig', 100)
         finally:
             Path(tmp).unlink(missing_ok=True)
         return str(destination)
+
+    def save_frame(self, item, destination, position, crop=None):
+        if Path(destination).suffix.lower() != '.png':
+            raise ValueError('Bitte PNG als Bildformat verwenden')
+        identity = item['sha256']
+        source = self.refresh(item)
+        if identity != item['sha256']:
+            raise ValueError('Das Original wurde geändert. Bitte Clip neu öffnen.')
+        if not 0 <= position < item['duration_ms']:
+            raise ValueError('Bitte eine Position innerhalb des Videos wählen')
+        return self.render_output(source, destination, [
+            '-ss', str(position / 1000), '-map', '0:v:0', '-frames:v', '1',
+            *self.crop_filter(crop, source), '-c:v', 'png'])
+
+    def export(self, item, destination, crop=None, *, include_audio=True, muted=(), progress=None):
+        if progress is not None:
+            progress('Original und Schnittbereich werden geprüft …', -1)
+        identity = item['sha256']
+        source = self.refresh(item)
+        if identity != item['sha256']:
+            raise ValueError('Das Original wurde geändert. Bitte Clip neu öffnen.')
+        start, end = item['in_ms'], item['out_ms']
+        if not 0 <= start < end <= item['duration_ms']:
+            raise ValueError('IN muss vor OUT innerhalb des Videos liegen')
+        if Path(destination).suffix.lower() != '.mp4':
+            raise ValueError('Bitte MP4 als Exportformat verwenden')
+        audio = ['-an']
+        if include_audio:
+            audio = ['-map', '0:a:0?', '-c:a', 'aac']
+            ranges = [(max(start, a), min(end, b)) for a, b in muted if a < end and b > start and a < b]
+            if ranges and any(track.get('codec_type') == 'audio' for track in probe(source)['streams']):
+                enable = '+'.join(f'gte(t,{a/1000:.6f})*lt(t,{b/1000:.6f})' for a, b in ranges)
+                audio += ['-af', f"volume=0:enable='{enable}'"]
+        return self.render_output(source, destination, [
+            '-ss', str(start / 1000), '-t', str((end-start) / 1000),
+            '-map', '0:v:0', *audio, *self.crop_filter(crop, source), '-c:v', 'libx264',
+            '-preset', 'medium', '-crf', '16', '-movflags', '+faststart'],
+            duration_ms=end-start, progress=progress)

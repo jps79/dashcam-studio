@@ -68,5 +68,57 @@ class MediaTests(unittest.TestCase):
             self.project.path(item)
 
 
+    def test_zoomed_exports_fill_original_frame(self):
+        item = self.project.import_media(self.source)
+        frame = self.root / 'view.png'
+        clip = self.root / 'view.mp4'
+        crop = (.25, .25, .5, .5)
+        self.project.save_frame(item, frame, 400, crop)
+        item.update(in_ms=400, out_ms=1400)
+        self.project.export(item, clip, crop)
+        for output in (frame, clip):
+            dimensions = subprocess.check_output([
+                'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                '-show_entries', 'stream=width,height', '-of', 'csv=p=0',
+                str(output)], text=True)
+            self.assertEqual(dimensions.strip(), '320,180')
+        self.assertAlmostEqual(probe(clip)['duration_ms'], 1000, delta=80)
+        self.assertEqual(fingerprint(self.source), self.hash)
+
+
+    def test_audio_export_multiple_mutes_with_nonzero_in(self):
+        source = self.root / 'sound.mp4'
+        subprocess.run(['ffmpeg', '-v', 'error', '-i', str(self.source), '-f', 'lavfi',
+                        '-i', 'sine=frequency=440:sample_rate=48000', '-shortest',
+                        '-c:v', 'copy', '-c:a', 'aac', str(source)], check=True)
+        item = self.project.import_media(source)
+        item.update(in_ms=300, out_ms=1700)
+        silent = self.root / 'silent.mp4'
+        self.project.export(item, silent, include_audio=False)
+        self.assertFalse(any(s['codec_type'] == 'audio' for s in probe(silent)['streams']))
+        edited = self.root / 'muted.mp4'
+        progress = []
+        self.project.export(item, edited, muted=[(500, 800), (1100, 1400)],
+                            progress=lambda stage, percent: progress.append((stage, percent)))
+        values = [percent for _, percent in progress]
+        self.assertEqual(values[0], -1)
+        self.assertIn(0, values)
+        self.assertEqual(values[-2:], [99, 100])
+        self.assertEqual(values, sorted(values))
+        from array import array
+        pcm = array('h', subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(edited),
+                                                   '-map', '0:a:0', '-f', 's16le', 'pipe:1']))
+        def peak(seconds):
+            index = round(seconds * 48000)
+            return max(map(abs, pcm[index:index+480]))
+        for seconds in (.33, .94):
+            self.assertLess(peak(seconds), 50)
+        for seconds in (.10, .64, 1.23):
+            self.assertGreater(peak(seconds), 500)
+        paths, duration = self.project.export_thumbnails(edited)
+        self.assertEqual(len(paths), 12)
+        self.assertAlmostEqual(duration, 1400, delta=80)
+
+
 if __name__ == '__main__':
     unittest.main()

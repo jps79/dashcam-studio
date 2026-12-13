@@ -46,7 +46,7 @@ Qt verwendet seine eigene Multimedia-Anbindung; ffmpeg/ffprobe im PATH übernehm
 
 1. **Neues Projekt**: einen leeren, beschreibbaren Ordner wählen. Oder vorhandenen Projektordner öffnen.
 2. **Importieren**: Video auswählen. „Ins Projekt kopieren“ ist standardmäßig aktiv und für SD-Karten empfohlen. Ohne Haken wird nur der absolute Dateipfad referenziert; die Karte muss dann für Wiedergabe/Export verfügbar bleiben.
-3. Medium links auswählen. Die zwölf Vorschaubilder werden im Hintergrund erstellt. Jedes Bild zeigt den Beginn seines Zeitabschnitts; die Zeit steht darunter. Ein gelber Abspielkopf läuft synchron mit der Wiedergabeposition, der aktuelle Abschnitt ist blau umrahmt. Klicken oder Ziehen im Filmstreifen sucht die exakte Zeit an dieser Stelle; die Bilder sind feste Übersichten und keine laufenden Mini-Videos. Große Dateien werden zunächst vollständig gehasht; das kann dauern.
+3. Ein Medium im Reiter **Projektmedien** auswählen. Im Hintergrund entstehen zwölf Vorschaubilder. Der Filmstreifen zeigt je nach Platz eine Auswahl davon. Die Zeit steht direkt im Bild, sofern sie in das Feld passt. Der Abspielkopf zeigt die aktuelle Position. Klicken oder Ziehen springt zur entsprechenden Zeit. Große Dateien werden zunächst vollständig gehasht.
 4. Leertaste startet/pausiert, Pfeiltasten springen ±5 Sekunden. Slider und Filmstreifen erlauben direktes Suchen. Stop setzt die Wiedergabe zurück. Lautstärke steht rechts.
 5. **I / O** setzen IN/OUT in Millisekunden. Die Marker werden sofort gespeichert. Export lehnt umgekehrte/leere Bereiche ab. Marker definieren einen Ausschnitt pro Medium, keine Mehrspurmontage.
 6. **Export IN–OUT** schreibt eine neue MP4-Datei (H.264/AAC). Das Original wird verwendet, auch wenn ein Proxy abgespielt wird. Es wird neu kodiert; vorhandene Ziele werden niemals überschrieben. Genauigkeit ist durch Video-/Audio-Zeitbasis und Bildrate begrenzt.
@@ -130,3 +130,50 @@ In der Startauswahl entfernt **Aus Liste entfernen** nur den Verlaufseintrag. **
 Unter **Farbschema** wählst du **System**, **Hell** oder **Dunkel**. Standard ist **System**. Die Auswahl wird lokal gespeichert.
 
 Unter dem Video zeigen GPS-Tacho und zwei getrennt skalierte Liniendiagramme die Geschwindigkeit und drei G-Sensor-Rohkanäle. Die gestrichelte Linie markiert die Wiedergabeposition. GPS-Lücken werden nicht interpoliert. Mit **Tacho-Einheit** wechselst du zwischen km/h und mph; über **GPS** und **Kanal 1–3** stellst du die Linienfarben ein. Einheit und Farben werden lokal gespeichert.
+
+### Kartenansicht
+
+**Straßenkarte (OSM)** ist beim Start vorausgewählt. Alternativ gibt es die Offline-GPS-Spur. Online-Dienste sehen den angefragten Kartenausschnitt; GPS-Spur, Positionsmarker und Videodatei bleiben lokal.
+
+Bei etwa zehn Prozent Abstand zum Bildrand zieht die Online-Karte weich zur aktuellen Position nach. Beim Hineinzoomen bleibt der Marker im Ausschnitt.
+
+Unter der Karte stellt **Nachlauf** den Randabstand auf 10–50 % ein (Vorgabe 50 %: Position wird laufend weich zentriert). Die Einstellung wird gespeichert.
+
+### Platz für Video und Analyse einstellen
+
+Die waagerechte Trennleiste unter der Wiedergabesteuerung nach unten ziehen, um das Video zu vergrößern. Nach oben ziehen gibt Filmstreifen, Wellenform, Messkurven und Medienliste mehr Platz. DashCam Studio merkt sich die Aufteilung. **Große Videoansicht** blendet den unteren Bereich bei Bedarf ganz aus.
+
+**Klein**, **Mittel** und **Groß** begrenzen die Bildzeile des Filmstreifens auf 44, 92 oder 160 Pixel Höhe. Die Vorschaubilder füllen ihre Zeitfelder mit einem mittigen Ausschnitt. Bei externer Videofensterausgabe wird der Platz der lokalen Videovorschau für die übrigen Anzeigen frei. Beim Schließen des externen Fensters kehrt die lokale Ansicht zurück.
+
+### Zoom, Einzelbild und Bereichswiedergabe
+
+Mit dem Mausrad am gewünschten Bildpunkt zoomen und das gezoomte Bild mit der linken Maustaste verschieben. Doppelklick oder **Zoom zurücksetzen** zeigt das ganze Bild. Beim Suchen bleibt das zuletzt dekodierte Bild sichtbar, bis das neue Bild eintrifft.
+
+Die farbigen **IN**- und **OUT**-Griffe oben im Filmstreifen ziehen oder die gleichnamigen Tasten verwenden. Unten zwischen **Ganzes Video**, **IN–OUT einmal** und **IN–OUT Loop** wählen. **Einzelbild speichern** exportiert ein PNG; **Export IN–OUT** erzeugt eine MP4 mit optionalem Ton. Beide Exporte verwenden den sichtbaren Zoomausschnitt aus der Originaldatei, nicht den Proxy oder die Bildschirmauflösung. Bei aktivem Zoom füllt der gewählte Ausschnitt das gesamte Exportbild in Originalauflösung. Vor der Lanczos-Vergrößerung reduziert der Export leichtes Farbrauschen, hellt dunkle Bildbereiche behutsam auf und schärft Helligkeitskanten im ursprünglichen Pixelraster.
+
+
+Per Rechtsklick ins Videobild zwischen Farbe, Schwarzweiß mit lokalem Kontrast und Falschfarben wechseln. Für Falschfarben lassen sich Schatten, Lichter oder eigene Helligkeitsgrenzen wählen. Die Skala im Bild zeigt den gewählten Bereich. Bei fokussiertem Videobild zeigt die Taste **V** während des Haltens die Farbansicht. Die Ansichten gelten auch im Vollbild und im externen Videofenster. PNG- und MP4-Exporte verwenden die normale Farbaufbereitung.
+
+Im Vollbild: Links/Rechts wechseln während der Wiedergabe die Richtung (rückwärts ohne Ton). Im Standbild springen sie ein Bild, bei gehaltener Taste fünf Bilder pro Wiederholung. Enter öffnet den PNG-Speicherdialog für den sichtbaren Ausschnitt.
+
+### Rust-Unterprojekt (ungetestet)
+
+Der experimentelle [Rust-Prototyp](rust/README.md) zielt auf Linux und Windows. Er enthält einen CLI-Einstieg für Kenwood-Scan und Import, aber noch keine grafische Oberfläche.
+
+Im Reiter **Exporte** erscheinen MP4-Videos und PNG/JPEG-Bilder aus dem Unterordner `exports/` des aktuellen Projekts. Ein Klick öffnet die Vorschau. Dateien, die außerhalb dieses Ordners gespeichert wurden, erscheinen dort nicht.
+
+### Ton beim Schnitt
+
+Beim Öffnen einer Projektaufnahme oder eines MP4-Exports erscheinen Filmstreifen und Audio-Wellenform. Ein Klick in die Wellenform springt zur Position. Bei Projektaufnahmen markiert Ziehen einen stummen Exportbereich; mehrere Bereiche können gespeichert und über die Liste einzeln entfernt werden. **Ton exportieren** abwählen, um die gesamte Tonspur aus der MP4 wegzulassen. Die Stummbereiche ändern den Export, nicht die Wiedergabe des Originals.
+
+### Externer Bildschirm und Ton
+
+Mit **Videoausgabe …** einen vom System erkannten Bildschirm und ein Audiogerät wählen. **Videoausgabe aktivieren** öffnet dort ein separates Fenster, das auch ohne laufenden Clip offen bleibt. Deaktivieren oder Schließen bringt die Videoausgabe in die Hauptansicht zurück. Für HDMI-Ton das passende Audiogerät wählen.
+
+**Mit kabellosem Monitor verbinden …** öffnet unter Linux bei vorhandener Installation GNOME Network Displays für Chromecast (z. B. Google TV) oder Miracast. DashCam Studio öffnet vorher automatisch das externe Videofenster. Im Freigabedialog **Fenster** und **DashCam Studio · Externes Videofenster** auswählen. Die Funkverbindung selbst wird in GNOME Network Displays eingerichtet und dort beendet. Eine Spiegelverbindung erzeugt nicht unbedingt einen zusätzlich auswählbaren Monitor. Natives AirPlay für Apple TV und appseitig verwaltete Ein-/Ausschaltung der Funkverbindung sind in diesem Stand nicht enthalten.
+
+### Direkte Chromecast-Wiedergabe (Test)
+
+Optional `.venv/bin/python -m pip install -r requirements-cast.txt` ausführen. Unter **Videoausgabe … → Chromecast direkt (Test) …** den Fernseher suchen, auswählen und verbinden. Einen kompatiblen MP4-Clip öffnen (für Kenwood-MOV zuerst als MP4 exportieren). Wiedergabe, Pause und Positionssprung befinden sich im Cast-Fenster. Beim Öffnen einer anderen MP4 wird sie an denselben Fernseher gesendet. Die Ausgabe nutzt Googles Standardempfänger ohne GNOME-Bildschirmfreigabe. Zum Beenden **Trennen** wählen. Der lokale HTTP-Server liefert nur den ausgewählten Clip an die IP des verbundenen Empfängers; der Fernseher muss den Rechner im Heimnetz erreichen können. Live-Zoom ist nicht enthalten.
+
+Der direkte Chromecast-Medienserver nutzt TCP **8765** auf der lokalen Netzwerkadresse. Falls der TV zwar umschaltet, aber keine MP4-Daten abruft, kann eine eingehende Firewall-Regel für diesen Port ausschließlich von der IP des TVs nötig sein. Nicht am Router ins Internet freigeben.

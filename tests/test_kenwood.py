@@ -108,3 +108,12 @@ class KenwoodTests(unittest.TestCase):
             self.assertEqual(photo.read_bytes(), jpg.read_bytes())
             p.import_photo(jpg)
             self.assertEqual(p.photos(), [photo])
+
+    def test_recording_label_includes_end_and_handles_midnight(self):
+        from dashcam_studio.kenwood import recording_label
+        self.assertEqual(recording_label('261110063946.MOV', 180000),
+                         '10.11.2026\n06:39:46 – 06:42:46')
+        self.assertEqual(recording_label('261110235959.MOV', 2000),
+                         '10.11.2026\n23:59:59 – 11.11. 00:00:01')
+        self.assertEqual(recording_label('261110063946.JPG', photo=True),
+                         '10.11.2026\n06:39:46')
