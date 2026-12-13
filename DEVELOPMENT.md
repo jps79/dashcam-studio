@@ -75,3 +75,12 @@ Noch offen: Menüstruktur wie im Entwurf, Positionskoordinaten direkt auf dem Vi
 - **Rust:** Der CLI-Prototyp wurde lokal unter Linux gebaut und mit synthetischen Daten für Scan, Kopie und Schutz gegen Überschreiben getestet. Windows-Build und Desktopoberfläche bleiben offen.
 
 Dieser Eintrag beschreibt den lokalen Entwicklungsstand; die zugehörigen Änderungen am Anwendungscode werden mit diesem Dokumentations-Commit nicht veröffentlicht.
+
+
+## Tagesabschluss vom 13.12.2026 (AI-assisted)
+
+- Gezoomte PNG- und MP4-Exporte füllen die ursprüngliche Bildauflösung. FFmpeg reduziert vor der Lanczos-Skalierung Rauschen, hebt Schatten an und schärft Helligkeitskanten. Quelle ist das Originalvideo.
+- Die Videovorschau bietet Schwarzweiß mit lokalem Kontrast und Falschfarben mit wählbaren Helligkeitsgrenzen. Die Taste **V** erlaubt den direkten Farbvergleich. Diese Analyseansichten gelten für die Anzeige.
+- Eine gespeicherte vertikale Größenaufteilung und die große Videoansicht schaffen Platz für das Video. Das separate Videofenster übernimmt die Vorschau. Die Exportsteuerung verwendet den Ausschnitt der aktiven Ansicht.
+- Filmstreifen, Wellenform, Telemetriekurven und Medienvorschauen passen sich beim Verschieben der Trennleiste an. Der kompakte Filmstreifen zeichnet Zeitstempel im Bild und verwendet dieselbe Zeitachse wie die Audiospur.
+- Abschlussprüfung mit dem oben angegebenen Qt-Offscreen-Testbefehl. Von 31 Tests bestanden 30. Der Cast-HTTP-Test wurde wegen gesperrter Loopback-Sockets übersprungen. Die externe Videoausgabe wurde mit einem simulierten Bildschirm geprüft. Ein Test an einem physischen Zweitmonitor steht aus.

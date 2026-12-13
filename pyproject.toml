@@ -14,3 +14,6 @@ dashcam-studio = "dashcam_studio.app:main"
 
 [tool.setuptools.packages.find]
 include = ["dashcam_studio*"]
+
+[tool.setuptools.package-data]
+dashcam_studio = ["*.svg"]

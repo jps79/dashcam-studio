@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import math
 import re
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ADAPTER = 'kenwood-drv-n520'
@@ -29,9 +29,37 @@ def recording_time(path):
     return None
 
 
+def recording_label(path, duration_ms=None, *, photo=False):
+    start = recording_time(path)
+    if start is None:
+        return 'Datum unbekannt\n' + Path(path).name
+    clock = start.strftime('%H:%M:%S')
+    if not photo:
+        if duration_ms is None:
+            clock += ' – —'
+        else:
+            end = start + timedelta(milliseconds=duration_ms)
+            clock += ' – ' + end.strftime('%H:%M:%S' if end.date() == start.date()
+                                           else '%d.%m. %H:%M:%S')
+    return start.strftime('%d.%m.%Y') + '\n' + clock
+
+
+def preview_duration(path):
+    try:
+        duration = float(subprocess.check_output(
+            ['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+             '-of', 'default=nw=1:nk=1', str(path)],
+            stderr=subprocess.DEVNULL, text=True, timeout=5))
+        if math.isfinite(duration) and 0 < duration < 1e9:
+            return round(duration * 1000)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def preview_image(path):
     """Decode a frame to memory without writing to the card."""
-    for offset in (('',) if Path(path).suffix.lower() in PHOTO_SUFFIXES else ('1', '0')):
+    for offset in (('',) if Path(path).suffix.lower() in PHOTO_SUFFIXES | {'.png'} else ('1', '0')):
         try:
             result = subprocess.run(
                 ['ffmpeg', '-v', 'error', '-nostdin', *(['-ss', offset] if offset else []), '-i', str(path),

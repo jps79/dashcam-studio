@@ -53,6 +53,8 @@ class UiTests(unittest.TestCase):
                 time.sleep(.01)
             self.assertFalse(window.busy)
             self.assertEqual(len(window.strip.frames), 12)
+            self.assertFalse(window.video.image.isNull())
+            self.assertEqual(window.video.frame_ms, 0)
             self.assertTrue(window.player.source().isLocalFile())
             deadline = time.monotonic() + 5
             while not window.player.duration() and time.monotonic() < deadline:
@@ -247,12 +249,12 @@ class UiTests(unittest.TestCase):
             ([0, 500], [{'channels': [1.234, -2.345, 0.01]}, {}]),
         ]
         app.processEvents()
-        before = [widget.geometry() for widget in (window.time, window.volume, window.monitors, window.video)]
+        before = [widget.geometry() for widget in (window.time, window.volume, window.video)]
         for pos in (0, 111, 500, 8_568, 11_576, 41_999):
             window.position(pos)
             app.processEvents()
             self.assertEqual(before, [widget.geometry() for widget in
-                                      (window.time, window.volume, window.monitors, window.video)])
+                                      (window.time, window.volume, window.video)])
         window.close()
 
     def test_instruments_convert_speed_and_keep_gps_gaps(self):
@@ -274,4 +276,162 @@ class UiTests(unittest.TestCase):
         self.assertIsNone(window.instruments.speed)
         self.assertIn('+0.100', window.telemetry.text())
         self.assertEqual(window.settings.value('telemetry/unit'), 'mph')
+        window.close()
+
+    def test_dial_scale_uses_kmh_thresholds_in_both_units(self):
+        from dashcam_studio.instruments import Instruments, dial_limit_kmh
+
+        app = QApplication.instance() or QApplication([])
+        for peak, expected in [(0, 200), (200, 200), (200.01, 250),
+                               (250, 250), (250.01, 300), (301, 350)]:
+            self.assertEqual(dial_limit_kmh(peak), expected)
+        instrument = Instruments()
+        instrument.set_tracks({'gps': [{'ms': 0, 'speed_kmh': 251}]}, 500)
+        self.assertEqual(instrument.dial_limit, 300)
+        instrument.unit = 'mph'
+        instrument.rebuild()
+        self.assertEqual(instrument.dial_limit, 300)
+
+    def test_map_layers_and_smooth_follow(self):
+        from unittest.mock import patch
+        from dashcam_studio.maps import MapPanel, mercator, tile_url
+
+        app = QApplication.instance() or QApplication([])
+        self.assertEqual(mercator(0, 0), (.5, .5))
+        self.assertTrue(tile_url('osm', 9, 273, 170).endswith('/9/273/170.png'))
+        from PySide6.QtCore import QSettings
+        from tempfile import TemporaryDirectory
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        panel = MapPanel(QSettings(tmp.name + '/map.ini', QSettings.IniFormat))
+        panel.resize(420, 300)
+        panel.set_tracks({'gps': [{'fix': True, 'latitude': 51, 'longitude': 11, 'ms': 0}]})
+        self.assertEqual(panel.layers.currentData(), 'osm')
+        panel.layers.setCurrentIndex(0)
+        with patch.object(panel.online, 'request_tile') as request:
+            panel.show()
+            app.processEvents()
+            request.assert_not_called()
+            panel.layers.setCurrentIndex(panel.layers.findData("osm"))
+            app.processEvents()
+            self.assertTrue(request.call_args_list)
+            self.assertTrue(all(c.args[0][0] == 'osm' for c in request.call_args_list))
+            canvas = panel.online
+            self.assertEqual(panel.follow_slider.value(), 50)
+            panel.follow_slider.setValue(10)
+            self.assertEqual(panel.settings.value('map/follow_percent', type=int), 10)
+            x, y = canvas.points[0]
+            world = 256 * (1 << canvas.zoom)
+            canvas.center = x - canvas.width() * .39 / world, y
+            canvas.set_position(0)
+            self.assertFalse(canvas.follow_timer.isActive())
+            canvas.center = x - canvas.width() * .41 / world, y
+            canvas.set_position(0)
+            self.assertTrue(canvas.follow_timer.isActive())
+            before = canvas.center[0]
+            canvas.follow_step()
+            self.assertLess(before, canvas.center[0])
+            self.assertLess(canvas.center[0], x)
+            panel.layers.setCurrentIndex(0)
+            self.assertFalse(canvas.follow_timer.isActive())
+            self.assertIs(panel.stack.currentWidget(), panel.local)
+        panel.close()
+
+    def test_fullscreen_held_arrow_uses_own_repeat_timer(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from dashcam_studio.app import Fullscreen
+
+        app = QApplication.instance() or QApplication([])
+        window = Window()
+        fullscreen = Fullscreen(window, window.player, window.video, app.primaryScreen())
+        with patch.object(fullscreen, 'frame_step') as step:
+            fullscreen.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Left, Qt.NoModifier))
+            step.assert_called_once_with(-1, 1)
+            self.assertTrue(fullscreen.step_repeat.isActive())
+            fullscreen.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Left, Qt.NoModifier, '', True))
+            step.assert_called_once_with(-1, 1)
+            fullscreen.repeat_frame_step()
+            step.assert_called_with(-1, 5)
+            fullscreen.keyReleaseEvent(QKeyEvent(QEvent.KeyRelease, Qt.Key_Left, Qt.NoModifier))
+            self.assertFalse(fullscreen.step_repeat.isActive())
+        fullscreen.close()
+        window.close()
+
+    def test_exports_tab_lists_project_outputs_and_opens_image(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PySide6.QtGui import QImage
+        from dashcam_studio.core import Project
+
+        app = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as tmp:
+            project = Project.create(Path(tmp) / 'project')
+            folder = project.root / 'exports'
+            picture = QImage(32, 32, QImage.Format_RGB32)
+            picture.fill(0xff227799)
+            self.assertTrue(picture.save(str(folder / 'frame.png')))
+            (folder / 'notes.txt').touch()
+            window = Window()
+            window.set_project(project)
+            window.library_tabs.setCurrentWidget(window.exports)
+            (folder / 'cut.mp4').touch()
+            window.refresh_exports()
+            self.assertEqual(window.exports.count(), 2)
+            self.assertEqual(window.media.count(), 0)
+            window.exports.setCurrentRow(1)
+            self.assertFalse(window.photo_view.pixmap().isNull())
+            window.close()
+
+    def test_clip_distance_does_not_bridge_gps_gaps(self):
+        from dashcam_studio.instruments import recorded_distance_km
+
+        def fix(ms, longitude):
+            return dict(ms=ms, fix=True, latitude=0, longitude=longitude)
+
+        self.assertIsNone(recorded_distance_km([fix(0, 0), {'ms': 500, 'fix': False}, fix(1000, 1)]))
+        self.assertAlmostEqual(recorded_distance_km([fix(0, 0), fix(500, .01), fix(1500, 1)]),
+                               1.11195, places=4)
+
+    def test_missing_telemetry_collapses_controls_and_unused_plot(self):
+        app = QApplication.instance() or QApplication([])
+        window = Window()
+        self.assertTrue(window.instruments.isHidden())
+        self.assertTrue(window.telemetry.isHidden())
+        data = {'gps': [{'ms': 0, 'fix': False}],
+                'acceleration': [{'ms': 0, 'channels': [0, 0, 1]}]}
+        window.instruments.set_tracks(data, 500)
+        window.set_gps_visibility(data)
+        self.assertFalse(window.instruments.isHidden())
+        window.resize(1600, 1000)
+        window.show()
+        window.height_splitter.moveSplitter(550, 1)
+        app.processEvents()
+        def display_heights():
+            return [widget.height() for widget in (window.strip, window.audio_timeline,
+                                                    window.instruments)] + [window.media.iconSize().height()]
+        smaller = display_heights()
+        window.height_splitter.moveSplitter(300, 1)
+        app.processEvents()
+        for before, after in zip(smaller, display_heights()):
+            self.assertGreater(after, before)
+        self.assertEqual(window.instruments.availability, (False, True))
+        self.assertTrue(window.speed_unit.isHidden())
+        self.assertFalse(window.sensor_controls[0].isHidden())
+        window.close()
+
+    def test_external_video_stays_active_without_clip_until_disabled(self):
+        app = QApplication.instance() or QApplication([])
+        window = Window()
+        window.start_external_video(app.primaryScreen())
+        self.assertTrue(window.full.isVisible())
+        self.assertIs(window.player.videoSink(), window.full.view.sink)
+        window.select(-1)
+        self.assertTrue(window.full.isVisible())
+        from unittest.mock import patch
+        with patch("dashcam_studio.app.QMediaDevices.defaultAudioOutput"):
+            window.stop_external_video()
+        self.assertIsNone(window.external_screen)
+        self.assertIs(window.player.videoSink(), window.video.sink)
         window.close()
